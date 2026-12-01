@@ -1,0 +1,21 @@
+# GetGraspPose.srv
+# Service to request the grasp pose for a detected bracket.
+
+string expected_bracket
+string expected_orientation
+bool require_high_confidence
+bool save_debug
+
+---
+bool success
+string status
+string detected_bracket
+string detected_orientation
+
+geometry_msgs/PoseStamped bracket_pose
+geometry_msgs/PoseStamped grasp_pose
+geometry_msgs/PoseStamped pregrasp_pose
+
+float64 confidence_score
+float64 detection_confidence
+float64 icp_fitness

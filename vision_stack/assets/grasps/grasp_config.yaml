@@ -1,0 +1,25 @@
+# Grasp Configuration for Bracket Picking
+# All coordinates in metres / quaternion (x, y, z, w), authored in the raw CAD frame.
+# grasp.xyz_m + grasp.quat_xyzw: where the gripper TCP should be at the moment of close.
+#   The frame matches the Franka fr3_hand_tcp convention: +Z is the approach axis
+#   (points from the gripper toward the part) and the fingers close along +/-Y.
+# pregrasp_offset_m: applied in the grasp-local frame; a -Z value backs the TCP off
+#   along the approach axis to the pre-grasp start.
+# align_part_z: editor mode; the saved quaternion already includes this alignment.
+#
+# Managed by the interactive grasp editor ("Edit grasp pose"). Values are the pick
+# point clicked on the CAD surface with a surface-normal or part-Z approach + roll.
+
+grasps:
+  2bracket_curved:
+    "+X":
+      grasp:
+        xyz_m: [0.077235, 0.091973, 0.078657]
+        quat_xyzw: [0.965923, 0.001926, 0.258821, -0.000516]
+      pregrasp_offset_m: [0.0, 0.0, -0.100655]
+    "+Z":
+      grasp:
+        xyz_m: [0.086887, 0.08935, 0.0801]
+        quat_xyzw: [1.0, 0.0, 0.0, 0.0]
+      pregrasp_offset_m: [0.0, 0.0, -0.101191]
+      align_part_z: true

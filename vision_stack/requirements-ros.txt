@@ -1,0 +1,23 @@
+# Vision pipeline pip delta.
+#
+# These are the ONLY Python packages the bracket-detection pipeline needs on top
+# of a standard ROS 2 Jazzy + Franka/FR3 environment. numpy and OpenCV are
+# assumed to already be present (numpy ships with ROS; OpenCV comes from
+# ros-jazzy-cv-bridge). Do NOT pip-install opencv-python here — it can clash with
+# the system cv2 that cv_bridge links against.
+#
+# To add a dependency for the pipeline: add ONE line here and rebuild the
+# container. Never scatter pip-install lines through the Dockerfile.
+
+# Cap numpy at the 1.x ABI. The ROS system OpenCV (ros-jazzy-cv-bridge) is
+# compiled against numpy 1.x; without this cap a transitive dependency
+# (open3d/scipy) pulls numpy 2.x into the venv, shadows the system numpy, and
+# cv2 crashes on import with "numpy.core.multiarray failed to import". This
+# does not add a second numpy if the ROS-provided 1.x already satisfies it.
+numpy<2
+
+# 0.20's GUI requires Vulkan; the Dockerfile installs mesa-vulkan-drivers for it.
+open3d>=0.20
+scipy>=1.10
+trimesh>=4.0
+PyYAML>=6.0

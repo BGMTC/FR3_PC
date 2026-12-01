@@ -1,0 +1,28 @@
+{
+  "bracket": "2bracket_curved",
+  "rotation_mode": "axis",
+  "hsv_low": [
+    86,
+    151,
+    50
+  ],
+  "hsv_high": [
+    131,
+    255,
+    255
+  ],
+  "lock_exposure": true,
+  "exposure_value": 150.0,
+  "lock_wb": true,
+  "wb_value": 3800.0,
+  "spin_about": "view_z",
+  "img_w": 640,
+  "img_h": 480,
+  "fx": 612.6129760742188,
+  "fy": 611.767578125,
+  "cx": 316.60723876953125,
+  "cy": 239.13172912597656,
+  "Z_ref": 0.40800002217292786,
+  "rotation_axis": "z",
+  "rotation_sign": 1
+}

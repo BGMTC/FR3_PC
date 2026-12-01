@@ -1,0 +1,1 @@
+"""Safran vision stack package."""

@@ -102,12 +102,22 @@ def plan_and_execute(robot, planning_component, logger):
 
     plan_result = planning_component.plan()
 
-    if not plan_result:
-        logger.error("Planning failed")
-        return False
+    # execute the plan
+    if plan_result:
+            logger.info("Executing plan")
+            robot_trajectory = plan_result.trajectory
+            robot.execute(robot_trajectory, controllers=[])
+    else:
+            logger.error("Planning failed")
+            return False
 
-    logger.info("Executing plan")
-    robot.execute(plan_result.trajectory, controllers=[])
+
+    # if not plan_result:
+    #     logger.error("Planning failed")
+    #     return False
+
+    # logger.info("Executing plan")
+    # robot.execute(plan_result.trajectory, controllers=[])
 
     return True
 

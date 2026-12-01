@@ -1,10 +1,10 @@
 {
     "name": "FR3_PC_Container",
-    "dockerFile": "Dockerfile",
     "build": {
+        "dockerfile": "Dockerfile",
+        "context": "..",
         "args": {
-            "WORKSPACE": "${containerWorkspaceFolder}",
-            "context": ".."
+            "WORKSPACE": "${containerWorkspaceFolder}"
         }
     },
 
@@ -20,6 +20,7 @@
         "--security-opt=apparmor:unconfined",
         "--volume=/tmp/.X11-unix:/tmp/.X11-unix",
         "--volume=/mnt/wslg:/mnt/wslg",
+        // "--volume=/dev/bus/usb:/dev/bus/usb",
         "--ipc=host",
         "--device=/dev",
         // "--gpus=all",
@@ -41,20 +42,22 @@
         "WAYLAND_DISPLAY": "${localEnv:WAYLAND_DISPLAY}",
         "XDG_RUNTIME_DIR": "${localEnv:XDG_RUNTIME_DIR}",
         "PULSE_SERVER": "${localEnv:PULSE_SERVER}",
+        "PYTHONPATH": "/ros2_ws/vision_stack/src",
         "LIBGL_ALWAYS_SOFTWARE": "1",
         "QT_X11_NO_MITSHM": "1"
     },
 
     // Ensure submodules are populated on the host before container starts
-    "initializeCommand": "git submodule update --init --recursive",
+    // "initializeCommand": "git submodule update --init --recursive",
 
     // Runs once on first container creation - install rosdep deps
-   "postCreateCommand": "/bin/bash -c 'vcs import /ros2_ws/src < /ros2_ws/src/franka_ros2/dependency.repos --recursive && sudo rosdep update && sudo rosdep install --from-paths /ros2_ws/src --ignore-src -r -y'",
+   //"postCreateCommand": "/bin/bash -c 'vcs import /ros2_ws/src < /ros2_ws/src/franka_ros2/dependency.repos --recursive && sudo rosdep update && sudo rosdep install --from-paths /ros2_ws/src --ignore-src -r -y'",
+    "postCreateCommand": "/bin/bash -c 'vcs import /ros2_ws/src < /ros2_ws/src/ros2.repos --recursive && sudo rosdep update && sudo rosdep install --from-paths /ros2_ws/src --ignore-src -r -y && echo \"export ROS_DOMAIN_ID=42\" >> ~/.bashrc && bash /ros2_ws/vision_stack/scripts/setup.sh'",
 
     // Runs every time container starts - build workspace and ensure sourcing
     // This is what puts moveit_py onto PYTHONPATH so imports work
-    "postStartCommand": "/bin/bash -c 'source /opt/ros/humble/setup.bash && cd /ros2_ws && colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && echo \"source /opt/ros/humble/setup.bash\" >> ~/.bashrc && echo \"source /ros2_ws/install/setup.bash\" >> ~/.bashrc'",
-    // "postStartCommand": "/bin/bash -c 'source /opt/ros/humble/setup.bash && cd /ros2_ws && colcon build --packages-select franka_ros2 moveit_py --cmake-args -DCMAKE_BUILD_TYPE=Release && echo \"source /opt/ros/humble/setup.bash\" >> ~/.bashrc && echo \"source /ros2_ws/install/setup.bash\" >> ~/.bashrc'",
+    "postStartCommand": "/bin/bash -c 'source /venv/bin/activate && source /opt/ros/jazzy/setup.bash && cd /ros2_ws && python3 -m colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && echo \"source /opt/ros/jazzy/setup.bash\" >> ~/.bashrc && echo \"source /ros2_ws/install/setup.bash\" >> ~/.bashrc && echo \"export ROS_DOMAIN_ID=42\" >> ~/.bashrc'",
+    // "postStartCommand": "/bin/bash -c 'source /opt/ros/jazzy/setup.bash && cd /ros2_ws && colcon build --packages-select franka_ros2 moveit_py --cmake-args -DCMAKE_BUILD_TYPE=Release && echo \"source /opt/ros/jazzy/setup.bash\" >> ~/.bashrc && echo \"source /ros2_ws/install/setup.bash\" >> ~/.bashrc'",
 
     "customizations": {
         "vscode": {

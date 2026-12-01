@@ -1,3 +1,14 @@
+# Launch Moveit
+
+To use the robot with ROS and Moveit, you first have to launch the franka moveit on the nuc     
+
+
+
+      ```
+      ros2 launch mtc_panda_bringup task_bringup.launch.py task_name:=gripper_test_task loop_task:=true use_vacuum:=false
+      ```
+
+
 # VSCode ROS2 Workspace Template
 
 This template will get you set up using ROS2 with VSCode as your IDE.
@@ -207,3 +218,42 @@ python3 .devcontainer/repos_to_submodules.py
 ```
 
 or run the task titled `add submodules from .repos`
+
+echo 'export ROS_DOMAIN_ID=42' >> ~/.bashrc
+source ~/.bashrc
+
+
+export ROS_DOMAIN_ID=42
+echo $ROS_DOMAIN_ID
+
+ros2 launch realsense2_camera rs_launch.py \
+  pointcloud.enable:=true \
+  align_depth.enable:=true \
+  rgb_camera.color_profile:=640x480x30 \
+  depth_module.depth_profile:=640x480x30
+
+ros2 launch safran_vision_ros2 vision_node.launch.py
+
+ros2 service call /get_grasp_pose safran_vision_msgs/srv/GetGraspPose \
+  "{expected_bracket: '2bracket_curved', save_debug: true}"
+
+ros2 launch safran_vision_ros2 vision_node.launch.py
+
+colcon build --packages-select mtc_fr3_ros2 --symlink-install
+
+PYTHONNOUSERSITE=1 colcon build --packages-select mtc_fr3_ros2 --symlink-install
+source install/setup.bash
+
+source install/setup.bash
+
+
+
+ros2 launch mtc_fr3_ros2 save_current_pose.launch.py
+
+ros2 launch mtc_fr3_ros2 save_current_pose.launch.py \
+  output_path:=/ros2_ws/captured_poses/wrong_grasp_pose.json
+
+ros2 launch mtc_fr3_ros2 moveit_py_haroon.launch.py 
+echo $ROS_DOMAIN_ID
+ros2 launch mtc_fr3_ros2 task_execution_fr3_bringup.launch.py   task_name:=safran_vision_grasp_task 
+

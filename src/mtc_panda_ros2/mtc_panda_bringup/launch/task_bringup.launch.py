@@ -131,9 +131,12 @@ def generate_launch_description():
         'franka_fr3_moveit_config', 'config/kinematics.yaml'
     )
 
-    # # Planning Functionality
+    # # ✅ MoveItPy / MoveIt2 style
     # ompl_planning_pipeline_config = {
-    #     'move_group': {
+    #     'planning_pipelines': {
+    #         'pipeline_names': ['ompl'],
+    #     },
+    #     'ompl': {
     #         'planning_plugin': 'ompl_interface/OMPLPlanner',
     #         'request_adapters': 'default_planner_request_adapters/AddTimeOptimalParameterization '
     #                             'default_planner_request_adapters/ResolveConstraintFrames '
@@ -144,67 +147,64 @@ def generate_launch_description():
     #         'start_state_max_bounds_error': 0.1,
     #     }
     # }
-    # ompl_planning_yaml = load_yaml(
-    #     'franka_fr3_moveit_config', 'config/ompl_planning.yaml'
-    # )
-    # ompl_planning_pipeline_config['move_group'].update(ompl_planning_yaml)
 
-    # ✅ MoveItPy / MoveIt2 style
+    # ompl_planning_yaml = load_yaml(
+    #     'franka_fr3_moveit_config', 'config/ompl_planning.yaml' # no change
+    # )
+    # ompl_planning_pipeline_config['ompl'].update(ompl_planning_yaml)  # ← update 'ompl', not 'move_group'
+
+
+    ############### from moveit.launch.py example ####################################
+    
+    # # Planning Functionality
+    # ompl_planning_pipeline_config = {
+    #     'planning_pipelines': {           # top-level, not namespaced
+    #         'pipeline_names': ['ompl'],
+    #     },
+    #     'ompl': {
+    #         'planning_plugin': 'ompl_interface/OMPLPlanner',
+    #         'request_adapters': 'default_planner_request_adapters/AddTimeOptimalParameterization '
+    #                             'default_planner_request_adapters/ResolveConstraintFrames '
+    #                             'default_planner_request_adapters/FixWorkspaceBounds '
+    #                             'default_planner_request_adapters/FixStartStateBounds '
+    #                             'default_planner_request_adapters/FixStartStateCollision '
+    #                             'default_planner_request_adapters/FixStartStatePathConstraints',
+    #         'start_state_max_bounds_error': 0.1,
+    #     }
+    # }
+
     ompl_planning_pipeline_config = {
         'planning_pipelines': {
             'pipeline_names': ['ompl'],
         },
         'ompl': {
             'planning_plugin': 'ompl_interface/OMPLPlanner',
-            'request_adapters': 'default_planner_request_adapters/AddTimeOptimalParameterization '
-                                'default_planner_request_adapters/ResolveConstraintFrames '
-                                'default_planner_request_adapters/FixWorkspaceBounds '
-                                'default_planner_request_adapters/FixStartStateBounds '
-                                'default_planner_request_adapters/FixStartStateCollision '
-                                'default_planner_request_adapters/FixStartStatePathConstraints',
+            'request_adapters': [
+                'default_planning_request_adapters/ResolveConstraintFrames',
+                'default_planning_request_adapters/ValidateWorkspaceBounds',
+                'default_planning_request_adapters/CheckStartStateBounds',
+                'default_planning_request_adapters/CheckStartStateCollision',
+            ],
+            'response_adapters': [
+                'default_planning_response_adapters/AddTimeOptimalParameterization',
+                'default_planning_response_adapters/ValidateSolution',
+                'default_planning_response_adapters/DisplayMotionPath',
+            ],
             'start_state_max_bounds_error': 0.1,
         }
     }
 
     ompl_planning_yaml = load_yaml(
-        'franka_fr3_moveit_config', 'config/ompl_planning.yaml' # no change
+        'mtc_panda_moveit_config', 'config/ompl_planning.yaml'
     )
-    ompl_planning_pipeline_config['ompl'].update(ompl_planning_yaml)  # ← update 'ompl', not 'move_group'
-    
+    ompl_planning_pipeline_config['ompl'].update(ompl_planning_yaml.get('ompl', ompl_planning_yaml))
+    # ompl_planning_pipeline_config['task_executor'].update(ompl_planning_yaml)
+###############################################################################
     # config_dir = get_package_share_directory('mtc_panda_bringup')
 
     moveit_cpp_config_dir = get_package_share_directory('mtc_panda_moveit_config')
     trajectory_execution_config_dir = get_package_share_directory('mtc_panda_moveit_config')
 
-    # moveit_config = (
-    #     MoveItConfigsBuilder(robot_name='fr3', package_name='mtc_panda_moveit_config')
-    #     .robot_description(file_path=franka_xacro_file,
-    #                        mappings={'hand':'true',
-    #                                  'robot_ip': '172.16.0.2',
-    #                                  'use_fake_hardware': 'false',
-    #                                  'fake_sensor_commands': 'false'})
-    #     # .robot_description_semantic(file_path='../../../src/franka_description/robots/fr3/fr3.srdf.xacro')  #srdf/panda_arm.srdf.xacro
-    #     .trajectory_execution(file_path=os.path.join(trajectory_execution_config_dir, 'config', 'moveit_controllers.yaml'))
-    #     # .trajectory_execution(file_path="/ros2_ws/src/franka_ros2/franka_fr3_moveit_config/config/fr3_ros_controllers.yaml")
-    #     .planning_pipelines(pipelines=["ompl", "pilz_industrial_motion_planner"])
-    #     .moveit_cpp(file_path=os.path.join(moveit_cpp_config_dir, 'config', 'planners.yaml'))
-    #     # .moveit_cpp(file_path="/ros2_ws/src/mtc_panda_ros2/mtc_panda_moveit_config/config/planners.yaml")
-    #     # .joint_limits(file_path=os.path.join(config_dir, 'config', 'joint_limits_fr3.yaml'))
-    #     # .pilz_cartesian_limits(file_path=os.path.join(config_dir, 'config', 'pilz_cartesian_limits.yaml'))
-    #     .to_moveit_configs()
-    # )
-
-
-#robot description 
-
-
-
-#robot_description_semantic
-
-
-
-#trajectory_execution
-    # trajectory_execution = os.path.join(config_dir, 'config', 'moveit_controllers.yaml')
     trajectory_execution = {
         'moveit_manage_controllers': True,
         'trajectory_execution.allowed_execution_duration_scaling': 1.2,
@@ -212,9 +212,6 @@ def generate_launch_description():
         'trajectory_execution.allowed_start_tolerance': 0.01,
     }
 
-#moveit_cpp
-    # moveit_cpp = os.path.join(config_dir, 'config', 'planners.yaml')
-# Trajectory Execution Functionality - replacing moveit_cpp
     moveit_simple_controllers_yaml = load_yaml(
         'mtc_panda_bringup', 'config/moveit_controllers.yaml'
     )
@@ -232,21 +229,12 @@ def generate_launch_description():
     }
 
 
-# # joint limits
-#     joint_limits = os.path.join(config_dir, 'config', 'joint_limits_fr3.yaml')
-
-# #pilz_cartesian_limits
-#     pilz_cartesian_limits = os.path.join(config_dir, 'config', 'pilz_cartesian_limits.yaml')
-
-
     task_executor = Node(
         name='task_executor',
         package='mtc_panda_task_execution',
         executable='task_executor',
         output='both',
         parameters=[
-            # moveit_config.to_dict(),
-            # moveit_config.planning_pipelines,
             robot_description,
             robot_description_semantic,
             kinematics_yaml,

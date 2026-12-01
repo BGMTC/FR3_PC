@@ -14,3 +14,21 @@ src/moveit_visual_tools/
 src/olvx_descriptions_module/
 src/rosparam_shortcuts/
 src/srdfdom/
+# Third-party repos pulled in by `vcs import < src/ros2.repos`
+src/gz_ros2_control/
+src/ros2_control/
+src/ros2_robotiq_gripper/
+src/serial/
+src/zed_description/
+
+# Python artefacts
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Vision debug output (save_debug: true)
+vision_stack/debug/
+
+# Local backup copies
+* copy.*
+.devcontainer/Dockerfile_humble

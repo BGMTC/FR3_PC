@@ -1,0 +1,12 @@
+*.pyc
+__pycache__/
+.venv/
+build/
+dist/
+*.egg-info/
+# Local colcon artifacts (the image builds the workspace itself).
+install/
+log/
+ros2/build/
+ros2/install/
+ros2/log/

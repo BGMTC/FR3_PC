@@ -1,0 +1,12 @@
+{
+    "session": {
+        "output_dir": "Bracket 2 - Reliability Testing",
+        "session_name": "",
+        "label": "Bracket 2 - Blue",
+        "total_trials": 100,
+        "notes": "2 stable orientations trained",
+        "skip_precheck": false,
+        "validate_only": false,
+        "full_recaptures_on_failure": 1
+    }
+}

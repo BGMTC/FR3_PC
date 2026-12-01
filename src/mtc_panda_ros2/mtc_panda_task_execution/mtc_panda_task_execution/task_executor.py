@@ -39,7 +39,7 @@ class TaskExecutor(Node):
         # Instantiate MoveItPy instance and get planning component
         self.max_velocity_scaling_factor = 0.5
         self.max_acceleration_scaling_factor = 0.3
-        self.franka = MoveItPy(node_name="moveit_py_planning_scene")
+        self.franka = MoveItPy(node_name="task_executor")
         self.franka_arm = self.franka.get_planning_component("fr3v2_arm")
         self.get_logger().info("MoveItPy instance created")
 
@@ -113,7 +113,6 @@ class TaskExecutor(Node):
         except AttributeError as ex:
             self.get_logger().error(f"Could not find a task called '{self.task_name}' in mtc_franka_task_execution.task")
             self.enter_error_state()
-        
 
     def select_task_callback(self) -> None:
         """
@@ -158,10 +157,10 @@ class TaskExecutor(Node):
         if isinstance(self.current_task, MoveConfiguration):
             self.franka_arm.set_goal_state(configuration_name=self.current_task.goal)
         elif isinstance(self.current_task, MovePose):
-            self.franka_arm.set_goal_state(pose_stamped_msg=self.current_task.goal, pose_link="fr3v2_hand_tcp")
+            self.franka_arm.set_goal_state(pose_stamped_msg=self.current_task.goal, pose_link="fr3_hand_tcp")
         elif isinstance(self.current_task, MovePoseRegister):
             if self.pose_register is not None:
-                self.franka_arm.set_goal_state(pose_stamped_msg=self.pose_register, pose_link="fr3v2_hand_tcp")
+                self.franka_arm.set_goal_state(pose_stamped_msg=self.pose_register, pose_link="fr3_hand_tcp")
                 self.pose_register = None  # Only use the register once
             else:
                 self.get_logger().error("self.pose_register has not been populated")
@@ -185,7 +184,7 @@ class TaskExecutor(Node):
             )
             self.franka_arm.set_goal_state(motion_plan_constraints=[joint_constraint])
         elif isinstance(self.current_task, MoveNull):
-            tcp: Pose = self.franka_arm.get_start_state().get_pose('fr3v2_hand_tcp')
+            tcp: Pose = self.franka_arm.get_start_state().get_pose('fr3_hand_tcp')
             p, o = tcp.position, tcp.orientation
             joints = self.franka_arm.get_start_state().joint_positions.items()
 
@@ -277,39 +276,6 @@ class TaskExecutor(Node):
         time.sleep(1)
         self.task_counter += 1
         self.complete_action()
-
-    # TODO This might be able to be modified into a generic ActionTask handler?
-    # def inspect_request_callback(self) -> None:
-    #     self.get_logger().info(f"Entered state '{self.state}'")
-    #     time.sleep(1)
-        
-    #     if self.use_sim:
-    #         time.sleep(1)
-    #         self.complete_action()
-    #     else:
-    #         inspect_request = InspectMagnets.Goal()
-    #         inspect_request.x1 = self.current_task.x1
-    #         inspect_request.y1 = self.current_task.y1
-    #         inspect_request.x2 = self.current_task.x2
-    #         inspect_request.y2 = self.current_task.y2
-    #         future = self.inspect_client.send_goal_async(inspect_request)
-    #         future.add_done_callback(self.inspect_response_callback)
-
-    # def inspect_response_callback(self, future) -> None:
-    #     goal_handle = future.result()
-    #     if not goal_handle.accepted:
-    #         self.get_logger().error("Magnet inspect goal rejected")
-    #         self.enter_error_state()
-    #         return
-    #     self.get_logger().info("Magnet inspect goal accepted")
-    #     self._get_result_future = goal_handle.get_result_async()
-    #     self._get_result_future.add_done_callback(self.inspect_result_callback)
-
-    # def inspect_result_callback(self, future) -> None:
-    #     result = future.result().result
-    #     self.get_logger().info("Magnet inspect result received")
-    #     self.task_counter += 1
-    #     self.complete_action()
 
     def gripper_callback(self) -> None:
         """
@@ -418,13 +384,44 @@ class TaskExecutor(Node):
             self.get_logger().error(f"Service call failed: {e}")
             self.enter_error_state()
 
-
     def error_callback(self) -> None:
         """ 
         # TODO: Handles error states
         """
         self.get_logger().info(f"Entered state '{self.state}'")
 
+    # TODO This might be able to be modified into a generic ActionTask handler?
+    # def inspect_request_callback(self) -> None:
+    #     self.get_logger().info(f"Entered state '{self.state}'")
+    #     time.sleep(1)
+        
+    #     if self.use_sim:
+    #         time.sleep(1)
+    #         self.complete_action()
+    #     else:
+    #         inspect_request = InspectMagnets.Goal()
+    #         inspect_request.x1 = self.current_task.x1
+    #         inspect_request.y1 = self.current_task.y1
+    #         inspect_request.x2 = self.current_task.x2
+    #         inspect_request.y2 = self.current_task.y2
+    #         future = self.inspect_client.send_goal_async(inspect_request)
+    #         future.add_done_callback(self.inspect_response_callback)
+
+    # def inspect_response_callback(self, future) -> None:
+    #     goal_handle = future.result()
+    #     if not goal_handle.accepted:
+    #         self.get_logger().error("Magnet inspect goal rejected")
+    #         self.enter_error_state()
+    #         return
+    #     self.get_logger().info("Magnet inspect goal accepted")
+    #     self._get_result_future = goal_handle.get_result_async()
+    #     self._get_result_future.add_done_callback(self.inspect_result_callback)
+
+    # def inspect_result_callback(self, future) -> None:
+    #     result = future.result().result
+    #     self.get_logger().info("Magnet inspect result received")
+    #     self.task_counter += 1
+    #     self.complete_action()
 
 def main(args=None):
     rclpy.init(args=args)
