@@ -39,6 +39,7 @@ from vision_stack.core.pipeline import DetectionResult, detect_bracket
 
 from . import runtime_config as cfg
 from .camera_profile import CameraProfile, CameraProfileApplier, load_profile
+from .live_view import LiveView
 from .pose_utils import matrix_to_pose_stamped
 from .ros_image_utils import ROSImageConverter
 
@@ -75,6 +76,7 @@ class VisionPoseServer(Node):
             Path(p) for p in str(self._param("stl_roots", cfg.STL_ROOTS)).split(":") if p
         ]
         self._debug_dir = Path(self._param("debug_dir", cfg.DEBUG_DIR))
+        self._live_view = LiveView(Path(self._param("live_view_path", cfg.LIVE_VIEW_PATH)))
         camera_node = self._param("camera_node", cfg.CAMERA_NODE)
         settle_s = self._param_double("camera_settle_s", cfg.CAMERA_SETTLE_S)
         self._default_profile = CameraProfile(
@@ -171,6 +173,7 @@ class VisionPoseServer(Node):
                 for msg in (color_msg, depth_msg)
             )
             self._frames_ready.notify_all()
+        self._live_view.on_camera_frame(color)
 
     def _on_camera_info(self, msg: CameraInfo) -> None:
         _w, _h, fx, fy, cx, cy = self._converter.camera_info_to_intrinsics(msg)
@@ -211,6 +214,7 @@ class VisionPoseServer(Node):
             f"orientation='{request.expected_orientation or 'any'}' "
             f"high_conf={request.require_high_confidence}"
         )
+        self._live_view.begin_detection(request.expected_bracket)
 
         try:
             result = detect_bracket(
@@ -223,14 +227,23 @@ class VisionPoseServer(Node):
                 grasp_config_path=self._grasp_config_path,
                 debug_dir=self._debug_dir if request.save_debug else None,
                 log=lambda m: self.get_logger().info(str(m)),
+                on_stage=self._live_view.on_stage,
             )
         except Exception as exc:
             self.get_logger().error(f"Detection raised: {exc}")
+            self._live_view.finish(False, f"detection_error: {exc}")
             response.success = False
             response.status = f"detection_error:{exc}"
             return response
 
         response = self._fill_response(response, result, frame, stamp, request)
+        self._live_view.finish(
+            response.success,
+            f"{response.detected_bracket}:{response.detected_orientation}  "
+            f"conf={response.confidence_score:.2f}  icp={response.icp_fitness:.2f}"
+            if response.success
+            else response.status,
+        )
         self._publish_visualisation(response, result)
         if request.save_debug:
             self._write_debug_poses(response, request)

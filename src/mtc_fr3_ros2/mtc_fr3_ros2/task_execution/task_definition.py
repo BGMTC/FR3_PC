@@ -308,6 +308,14 @@ move_jig_drop = MoveJoint(
     acc_scale=0.25,
 )
 
+# RViz only: where a released bracket settles in the jig (part marker frame); not used for motion.
+part_seat_poses = [
+    list_to_pose_stamped(
+        vals=[0.240310, 0.238965, 0.186102, -0.452053, 0.282875, -0.373202, 0.759178],
+        frame_id=base_frame,
+    ),
+]
+
 move_jig_prepick = MoveJoint(
     goal=jig_prepick,
     planner='ompl',
@@ -373,7 +381,7 @@ safran_grasp_service = ServiceTask(
         'expected_bracket': '2bracket_curved',
         'expected_orientation': '',
         'require_high_confidence': True,
-        'save_debug': True,
+        'save_debug': False,
     },
 )
 
@@ -387,9 +395,22 @@ move_vision_pregrasp = MovePoseRegister(
 move_vision_grasp = MovePoseRegister(
     goal=None,
     pose_field='grasp_pose',
-    planner='ompl',
-    vel_scale=0.25,
+    planner='pilz_lin',
+    vel_scale=1.0,
     acc_scale=0.25,
+)
+
+# 30 x 30 mm X in base-frame XY, with a connecting stroke between the diagonals, executed as one trajectory.
+glue_path = MoveRelativePath(
+    goal=[
+        (-0.03, -0.03, 0.0),
+        (0.0, 0.03, 0.0),
+        (0.03, -0.03, 0.0),
+    ],
+    planner='pilz_lin',
+    vel_scale=0.35,
+    acc_scale=0.35,
+    dispense=True,
 )
 
 safran_vision_grasp_task = [
@@ -399,7 +420,6 @@ safran_vision_grasp_task = [
     move_vision_pregrasp,
     move_vision_grasp,
     close_gripper,
-    # move_vision_pregrasp,
     move_capture_position,
     move_prejig,
     move_jig_drop,
@@ -409,9 +429,9 @@ safran_vision_grasp_task = [
     close_gripper,
     move_jig_lift,
     move_glue,
+    glue_path,
     move_above_gear,
-    move_pre_spin,
-    # move_prejig,    
+    move_pre_spin,  
    
     # move_prejig,
     # move_jig_approach_pose,

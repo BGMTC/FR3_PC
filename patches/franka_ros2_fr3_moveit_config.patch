@@ -55,9 +55,18 @@ index 8066276..c9495eb 100644
      )
  
 diff --git a/franka_fr3_moveit_config/launch/moveit.launch.py b/franka_fr3_moveit_config/launch/moveit.launch.py
-index 3dc032c..2488820 100644
+index 3dc032c..7f0c81c 100644
 --- a/franka_fr3_moveit_config/launch/moveit.launch.py
 +++ b/franka_fr3_moveit_config/launch/moveit.launch.py
+@@ -249,7 +249,7 @@ def generate_launch_description():
+         name='joint_state_publisher',
+         namespace=namespace,
+         parameters=[
+-            {'source_list': ['franka/joint_states', 'fr3_gripper/joint_states'], 'rate': 30}],
++            {'source_list': ['franka/joint_states', 'franka_gripper/joint_states'], 'rate': 30}],
+     )
+ 
+     franka_robot_state_broadcaster = Node(
 @@ -305,11 +305,11 @@ def generate_launch_description():
           fake_sensor_commands_arg,
           db_arg,

@@ -232,7 +232,7 @@ ros2 launch realsense2_camera rs_launch.py \
   rgb_camera.color_profile:=640x480x30 \
   depth_module.depth_profile:=640x480x30
 
-ros2 launch safran_vision_ros2 vision_node.launch.py
+
 
 ros2 service call /get_grasp_pose safran_vision_msgs/srv/GetGraspPose \
   "{expected_bracket: '2bracket_curved', save_debug: true}"
@@ -257,3 +257,15 @@ ros2 launch mtc_fr3_ros2 moveit_py_haroon.launch.py
 echo $ROS_DOMAIN_ID
 ros2 launch mtc_fr3_ros2 task_execution_fr3_bringup.launch.py   task_name:=safran_vision_grasp_task 
 
+python3 -c "from mtc_fr3_ros2.task_execution.ultimus_plus import UltimusPlus as U; d=U(); print(d.read_registers(0,16))"
+
+
+### Final Workflow
+
+ros2 launch safran_vision_ros2 vision_node.launch.py
+
+rviz2 -> DemoRunning Config
+open up /ros2_ws/live_view.png
+place bracket on mat
+
+ros2 launch mtc_fr3_ros2 task_execution_fr3_bringup.launch.py   task_name:=safran_vision_grasp_task 

@@ -2,7 +2,7 @@
 Defines classes for storing task information
 """
 from dataclasses import dataclass
-from typing import Any, List, NamedTuple, Optional, Type, Union
+from typing import Any, List, NamedTuple, Optional, Tuple, Type, Union
 
 from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import Empty
@@ -33,6 +33,8 @@ class MotionTask:
     planner: str
     vel_scale: float = 0.5
     acc_scale: float = 0.3
+    # Fire one adhesive shot after planning, immediately before the trajectory starts
+    dispense: bool = False
 
 
 @dataclass
@@ -65,6 +67,22 @@ class MoveJoint(MotionTask):
     Stores information for a moveit motion to a pose in joint space   
     """
     goal: JointTarget
+
+@dataclass
+class MoveRelative(MotionTask):
+    """
+    Straight-line TCP move by (dx, dy, dz) metres in the base frame from the current pose, orientation unchanged
+    """
+    goal: Tuple[float, float, float]
+    planner: str = 'pilz_lin'
+
+@dataclass
+class MoveRelativePath(MotionTask):
+    """
+    Chain of straight-line TCP offsets (dx, dy, dz) in the base frame, executed as a single trajectory
+    """
+    goal: List[Tuple[float, float, float]]
+    planner: str = 'pilz_lin'
 
 @dataclass
 class MoveNull(MotionTask):
@@ -110,6 +128,12 @@ class ServiceTask(NamedTuple):
     name: str
     request_data: dict[str, Any]
 
+@dataclass
+class DispenseTask:
+    """
+    Triggers one fixed-length adhesive shot; shot duration is set on the dispenser (timed mode)
+    """
+
 
 
 
@@ -123,7 +147,8 @@ Task = Union[
     MotionTask,
     ModbusTask,
     GripperTask,
-    ServiceTask
+    ServiceTask,
+    DispenseTask
 ]
 
 

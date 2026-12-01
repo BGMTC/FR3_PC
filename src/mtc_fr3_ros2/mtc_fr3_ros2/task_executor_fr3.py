@@ -1,3 +1,4 @@
+import copy
 import time
 from typing import List
 from importlib import import_module
@@ -17,13 +18,17 @@ from moveit_msgs.msg import MoveItErrorCodes
 from mtc_panda_interfaces.srv import SetIO
 from mtc_fr3_ros2.task_execution.collision_objects import add_panda_cell
 from mtc_fr3_ros2.task_execution.task import *
+from mtc_fr3_ros2.task_execution.ultimus_plus import UltimusPlus
 from mtc_fr3_ros2.task_execution.utils import max_joint_error, plan_and_execute, tf2_to_homogenous
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.duration import Duration
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import JointState
 from tf2_geometry_msgs import do_transform_pose_stamped
 from tf2_ros import Buffer, TransformException, TransformListener
 from transitions import Machine, State
+from visualization_msgs.msg import Marker
 
 #TODO: read through the code top to bottom and correct all the obvious changes 
 
@@ -36,6 +41,14 @@ PLANNER_NAMESPACES = {
     'chomp': 'chomp_planner',
 }
 BASE_FRAME = 'fr3_link0'
+TCP_FRAME = 'fr3_hand_tcp'
+VISION_MARKER_TOPIC = '/vision_pose_server/bracket_marker'
+PART_MARKER_TOPIC = '/task_executor/part_marker'
+# Released part markers within this distance (m) of a seat pose snap onto it.
+SEAT_SNAP_RADIUS = 0.1
+# A grasp that ends narrower than this (m, total finger gap) closed on nothing; bracket reads ~5.2 mm.
+MIN_GRASP_WIDTH = 0.003
+GRIPPER_STATE_TOPIC = '/franka_gripper/joint_states'
 
 
 class TaskExecutor(Node):
@@ -48,6 +61,8 @@ class TaskExecutor(Node):
         self.declare_parameter('task_name', '')
         # self.declare_parameter('use_vacuum', False)
         self.declare_parameter('loop_task', False)
+        self.declare_parameter('dispenser_ip', '172.16.0.42')
+        self.declare_parameter('dispenser_port', 9000)
         self.use_sim = self.get_parameter('use_fake_hardware').get_parameter_value().bool_value
         self.task_name = self.get_parameter('task_name').get_parameter_value().string_value
         # self.use_vacuum = self.get_parameter('use_vacuum').get_parameter_value().bool_value
@@ -64,6 +79,19 @@ class TaskExecutor(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self.tf_node, spin_thread=True)
 
+        # Detected part marker for RViz: fixed in the world, follows the TCP while grasped.
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.part_marker: Marker | None = None
+        self.part_marker_pub = self.create_publisher(Marker, PART_MARKER_TOPIC, latched)
+        # On tf_node so it is handled while the main thread is busy executing moves.
+        self.tf_node.create_subscription(
+            Marker, VISION_MARKER_TOPIC, self.vision_marker_callback, latched
+        )
+        self.gripper_width: float | None = None
+        self.tf_node.create_subscription(
+            JointState, GRIPPER_STATE_TOPIC, self.gripper_state_callback, 10
+        )
+
         # Populate planning scene
         cell_tf = tf2_to_homogenous(['0.52326', '0.070703', '0.0', '0.0', '0.0', '-0.38269', '0.923877'])
         self.planning_scene_monitor = self.franka.get_planning_scene_monitor()
@@ -79,6 +107,7 @@ class TaskExecutor(Node):
             # State(name='toggle_vacuum', on_enter=self.toggle_vacuum_callback),
             State(name='gripper', on_enter=self.gripper_callback),
             State(name='call_service', on_enter=self.call_service_callback),
+            State(name='dispense', on_enter=self.dispense_callback),
             State(name='error', on_enter=self.error_callback)
         ]
         transitions = [
@@ -89,9 +118,10 @@ class TaskExecutor(Node):
             # ['exec_toggle_vacuum',        'select_task',                                    'toggle_vacuum'],
             ['exec_gripper',              'select_task',                                    'gripper'],
             ['exec_service',              'select_task',                                    'call_service'],
+            ['exec_dispense',             'select_task',                                    'dispense'],
             ['complete_move',             ['planned_move', 'servo_move'],                   'select_task'],
             # ['complete_action',           ['toggle_vacuum', 'gripper', 'call_service'],     'select_task'],
-            ['complete_action',           ['gripper', 'call_service'],                      'select_task'],
+            ['complete_action',           ['gripper', 'call_service', 'dispense'],          'select_task'],
             ['enter_error_state',         '*',                                              'error']
         ]
         self.state_machine = Machine(model=self, states=states, transitions=transitions,
@@ -108,6 +138,22 @@ class TaskExecutor(Node):
         self.service_retry_count = 0
         self.service_retry_delay_sec = 2.0
         self.pose_source_task_index: int | None = None
+
+        # Adhesive dispenser, only connected when the task uses it
+        self.dispenser: UltimusPlus | None = None
+        if any(
+            isinstance(task, DispenseTask) or (isinstance(task, MotionTask) and task.dispense)
+            for task in self.task_sequence or []
+        ):
+            if self.use_sim:
+                self.get_logger().info("Using fake hardware, dispenser triggers will only be logged")
+            else:
+                self.dispenser = UltimusPlus(
+                    self.get_parameter('dispenser_ip').get_parameter_value().string_value,
+                    self.get_parameter('dispenser_port').get_parameter_value().integer_value,
+                )
+                self.dispenser.connect()
+                self.get_logger().info(f"Connected to dispenser at {self.dispenser.ip}:{self.dispenser.port}")
 
         # Create modbus io client to toggle vacuum
         # if self.use_vacuum and not self.use_sim:
@@ -155,6 +201,8 @@ class TaskExecutor(Node):
                 quit()
 
         # Select the appropriate state for the next task
+        if self.task_counter == 0:
+            self.clear_part_marker()
         self.current_task = self.task_sequence[self.task_counter]
         if isinstance(self.current_task, MotionTask):
             self.exec_planned_move()
@@ -164,6 +212,8 @@ class TaskExecutor(Node):
             self.exec_gripper()
         elif isinstance(self.current_task, ServiceTask):
             self.exec_service()
+        elif isinstance(self.current_task, DispenseTask):
+            self.exec_dispense()
         else:
             self.get_logger().error(f"Failed to select to suitable state for task of type'{type(self.current_task)}'")
             self.enter_error_state()
@@ -206,6 +256,15 @@ class TaskExecutor(Node):
                 tolerance=0.0001
             )
             self.franka_arm.set_goal_state(motion_plan_constraints=[joint_constraint])
+        elif isinstance(self.current_task, MoveRelative):
+            goal = PoseStamped()
+            goal.header.frame_id = BASE_FRAME
+            goal.pose = self.franka_arm.get_start_state().get_pose(TCP_FRAME)
+            dx, dy, dz = self.current_task.goal
+            goal.pose.position.x += dx
+            goal.pose.position.y += dy
+            goal.pose.position.z += dz
+            self.franka_arm.set_goal_state(pose_stamped_msg=goal, pose_link=TCP_FRAME)
         elif isinstance(self.current_task, MoveNull):
             tcp: Pose = self.franka_arm.get_start_state().get_pose('fr3_hand_tcp')
             p, o = tcp.position, tcp.orientation
@@ -259,16 +318,20 @@ class TaskExecutor(Node):
             f"vel={plan_parameters.max_velocity_scaling_factor}, acc={plan_parameters.max_acceleration_scaling_factor}"
         )
 
-        success, planning_error_code = plan_and_execute(
-            self.franka,
-            self.franka_arm,
-            self.get_logger(),
-            plan_parameters=plan_parameters,
-            goal_joints=goal_joints,
-            goal_tolerance=1e-4,
-            sleep_time=0.1,
-            return_error_code=True,
-        )
+        if isinstance(self.current_task, MoveRelativePath):
+            success, planning_error_code = self.relative_path_move(plan_parameters)
+        else:
+            success, planning_error_code = plan_and_execute(
+                self.franka,
+                self.franka_arm,
+                self.get_logger(),
+                plan_parameters=plan_parameters,
+                goal_joints=goal_joints,
+                goal_tolerance=1e-4,
+                sleep_time=0.1,
+                return_error_code=True,
+                before_execute=self.trigger_dispenser if self.current_task.dispense else None,
+            )
 
         if success and goal_joints is not None:
             time.sleep(0.5)  # let joint_states settle before reading the final position
@@ -297,6 +360,57 @@ class TaskExecutor(Node):
                 )
             else:
                 self.enter_error_state()
+
+    def relative_path_move(self, plan_parameters: PlanRequestParameters):
+        """
+        Plans each offset of a MoveRelativePath from the previous segment's end, then executes them as one trajectory
+        """
+        start_state = self.franka_arm.get_start_state()
+        state = start_state
+        trajectory = None
+        combined = None
+        for dx, dy, dz in self.current_task.goal:
+            self.franka_arm.set_start_state(robot_state=state)
+            goal = PoseStamped()
+            goal.header.frame_id = BASE_FRAME
+            goal.pose = state.get_pose(TCP_FRAME)
+            goal.pose.position.x += dx
+            goal.pose.position.y += dy
+            goal.pose.position.z += dz
+            self.franka_arm.set_goal_state(pose_stamped_msg=goal, pose_link=TCP_FRAME)
+            plan_result = self.franka_arm.plan(single_plan_parameters=plan_parameters)
+            if not plan_result:
+                error_code = getattr(plan_result, 'error_code', None)
+                self.get_logger().error(f"Path segment ({dx}, {dy}, {dz}) failed to plan: {error_code}")
+                return False, error_code
+
+            segment = plan_result.trajectory.get_robot_trajectory_msg()
+            if combined is None:
+                trajectory, combined = plan_result.trajectory, segment
+            else:
+                last = combined.joint_trajectory.points[-1].time_from_start
+                offset_ns = last.sec * 1_000_000_000 + last.nanosec
+                # Skip the first point: it duplicates the previous segment's final point.
+                for point in segment.joint_trajectory.points[1:]:
+                    t = point.time_from_start
+                    point.time_from_start = Duration(
+                        nanoseconds=offset_ns + t.sec * 1_000_000_000 + t.nanosec
+                    ).to_msg()
+                    combined.joint_trajectory.points.append(point)
+            state = plan_result.trajectory[len(plan_result.trajectory) - 1]
+            state.update()
+
+        trajectory.set_robot_trajectory_msg(start_state, combined)
+        if self.current_task.dispense and not self.trigger_dispenser():
+            return False, None
+        self.get_logger().info(
+            f"Executing {len(self.current_task.goal)}-segment path ({trajectory.duration:.2f} s, {len(trajectory)} points)"
+        )
+        status = self.franka.execute(trajectory, controllers=[])
+        if not status:
+            self.get_logger().error(f"Execution failed with status {status.status}")
+            return False, None
+        return True, None
 
     def servo_move_callback(self) -> None:
         """
@@ -336,6 +450,29 @@ class TaskExecutor(Node):
     #     time.sleep(1)
     #     self.task_counter += 1
     #     self.complete_action()
+
+    def dispense_callback(self) -> None:
+        """
+        Triggers one timed adhesive shot. Returns immediately so the next motion runs while dispensing.
+        """
+        self.get_logger().info(f"Entered state '{self.state}'")
+        if not self.trigger_dispenser():
+            self.enter_error_state()
+            return
+        self.task_counter += 1
+        self.complete_action()
+
+    def trigger_dispenser(self) -> bool:
+        if self.dispenser is None:
+            self.get_logger().info("Fake hardware: skipping dispenser trigger")
+            return True
+        try:
+            self.dispenser.trigger()
+        except (OSError, RuntimeError) as error:
+            self.get_logger().error(f"Dispenser trigger failed: {error}")
+            return False
+        self.get_logger().info("Dispenser triggered")
+        return True
 
     def gripper_callback(self) -> None:
         """
@@ -388,11 +525,100 @@ class TaskExecutor(Node):
                 )
                 self.enter_error_state()
                 return
+            if self.current_task.effort:
+                time.sleep(0.2)  # let gripper joint_states catch up with the final width
+                width = self.gripper_width
+                if width is not None:
+                    self.get_logger().info(f"Grasp closed at width {width * 1000:.1f} mm")
+                if width is not None and width < MIN_GRASP_WIDTH:
+                    self.restart_after_failed_pick(width)
+                    return
+                self.reanchor_part_marker(TCP_FRAME)
+            else:
+                self.reanchor_part_marker(BASE_FRAME)
+                self.snap_part_marker_to_seat()
             self.task_counter += 1
             self.complete_action()
         except Exception as error:
             self.get_logger().error(f"Could not read gripper action result: {error}")
             self.enter_error_state()
+
+    def gripper_state_callback(self, msg: JointState) -> None:
+        self.gripper_width = sum(
+            p for name, p in zip(msg.name, msg.position) if 'finger_joint' in name
+        )
+
+    def restart_after_failed_pick(self, width: float) -> None:
+        self.get_logger().warning(
+            f"Pick failed: gripper closed to {width * 1000:.1f} mm, nothing grasped. "
+            "Restarting task from step 1."
+        )
+        self.pose_register.clear()
+        self.task_counter = 0
+        self.complete_action()
+
+    def vision_marker_callback(self, msg: Marker) -> None:
+        # Ignore stale latched markers from earlier runs; the robot has moved since.
+        if getattr(self, 'state', None) != 'call_service':
+            return
+        marker = self.transform_marker(msg, BASE_FRAME)
+        if marker is not None:
+            marker.ns = 'grasped_part'
+            # Match the real (blue) bracket.
+            marker.color.r, marker.color.g, marker.color.b, marker.color.a = 0.1, 0.35, 0.9, 0.8
+            self.part_marker = marker
+            self.part_marker_pub.publish(marker)
+
+    def clear_part_marker(self) -> None:
+        self.part_marker = None
+        clear = Marker()
+        clear.header.frame_id = BASE_FRAME
+        clear.action = Marker.DELETEALL
+        self.part_marker_pub.publish(clear)
+
+    def reanchor_part_marker(self, target_frame: str) -> None:
+        """Re-express the part marker in target_frame at its current world pose."""
+        if self.part_marker is None or self.part_marker.header.frame_id == target_frame:
+            return
+        marker = self.transform_marker(self.part_marker, target_frame)
+        if marker is not None:
+            self.part_marker = marker
+            self.part_marker_pub.publish(marker)
+
+    def snap_part_marker_to_seat(self) -> None:
+        """Move a released part marker onto the nearest taught seat pose, if one is close."""
+        seats = getattr(tasks, 'part_seat_poses', [])
+        if not seats or self.part_marker is None or self.part_marker.header.frame_id != BASE_FRAME:
+            return
+        m = self.part_marker.pose.position
+
+        def distance(seat: PoseStamped) -> float:
+            p = seat.pose.position
+            return ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2) ** 0.5
+
+        nearest = min(seats, key=distance)
+        if distance(nearest) >= SEAT_SNAP_RADIUS:
+            return
+        marker = copy.deepcopy(self.part_marker)
+        marker.pose = copy.deepcopy(nearest.pose)
+        self.part_marker = marker
+        self.part_marker_pub.publish(marker)
+
+    def transform_marker(self, msg: Marker, target_frame: str) -> Marker | None:
+        try:
+            transform = self.tf_buffer.lookup_transform(
+                target_frame, msg.header.frame_id, rclpy.time.Time()
+            )
+        except TransformException as error:
+            self.get_logger().warning(f"Part marker not moved to '{target_frame}': {error}")
+            return None
+        marker = copy.deepcopy(msg)
+        pose = PoseStamped(header=msg.header, pose=msg.pose)
+        marker.pose = do_transform_pose_stamped(pose, transform).pose
+        marker.header.frame_id = target_frame
+        marker.header.stamp = rclpy.time.Time().to_msg()
+        marker.frame_locked = target_frame == TCP_FRAME
+        return marker
 
     def call_service_callback(self) -> None:
         """
@@ -601,6 +827,8 @@ def main(args=None):
     rclpy.init(args=args)
     task_executor = TaskExecutor()
     rclpy.spin(task_executor)
+    if task_executor.dispenser is not None:
+        task_executor.dispenser.close()
     task_executor.destroy_node()
     rclpy.shutdown()
 

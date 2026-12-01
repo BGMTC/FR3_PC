@@ -1,4 +1,4 @@
-from typing import Optional, Sequence, Tuple, Union
+from typing import Callable, Optional, Sequence, Tuple, Union
 import time
 
 import numpy as np
@@ -77,7 +77,8 @@ def max_joint_error(actual: dict, goal: dict) -> Tuple[str, float]:
 
 
 def plan_and_execute(robot, planning_component, logger, plan_parameters=None, goal_joints: Optional[dict] = None,
-                     goal_tolerance: float = 1e-5, sleep_time=0.1, return_error_code: bool = False):
+                     goal_tolerance: float = 1e-5, sleep_time=0.1, return_error_code: bool = False,
+                     before_execute: Optional[Callable[[], bool]] = None):
     logger.info("Planning trajectory")
     time.sleep(sleep_time)
     if plan_parameters is not None:
@@ -100,6 +101,10 @@ def plan_and_execute(robot, planning_component, logger, plan_parameters=None, go
         if error > goal_tolerance:
             logger.error(f"Planned trajectory ends {error:.2e} rad from goal on {joint}, not executing")
             return (False, None) if return_error_code else False
+
+    if before_execute is not None and not before_execute():
+        logger.error("Pre-execution step failed, not executing")
+        return (False, None) if return_error_code else False
 
     logger.info(f"Executing plan ({robot_trajectory.duration:.2f} s, {len(robot_trajectory)} points)")
     status = robot.execute(robot_trajectory, controllers=[])

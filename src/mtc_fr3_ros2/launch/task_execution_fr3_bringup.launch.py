@@ -84,6 +84,15 @@ def generate_launch_description():
                           'namespace': namespace}.items(),
     )
 
+    # The NUC's joint_state_publisher listens on fr3_gripper/joint_states, so RViz fingers need this.
+    gripper_joint_state_relay = Node(
+        package='topic_tools',
+        executable='relay',
+        name='gripper_joint_state_relay',
+        arguments=['/franka_gripper/joint_states', '/fr3_gripper/joint_states'],
+        output='screen',
+    )
+
     # --- MoveIt config, built via MoveItConfigsBuilder instead of manual load_yaml ---
     # package_name points at the package that holds kinematics.yaml / joint limits.
     # robot_description / robot_description_semantic live in different packages
@@ -154,6 +163,7 @@ def generate_launch_description():
             moveit_config.to_dict(), 
             {'task_name': task_name},
             {'loop_task': loop_task},
+            {'use_fake_hardware': use_fake_hardware},
             # robot_description,
             # robot_description_semantic,
             # kinematics_yaml,
@@ -180,6 +190,7 @@ def generate_launch_description():
         use_fake_hardware_arg,
         fake_sensor_commands_arg,
         gripper_launch_file,
+        gripper_joint_state_relay,
         task_name_arg,
         loop_task_arg,
         # moveit_py_node,

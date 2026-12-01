@@ -28,6 +28,8 @@ __pycache__/
 
 # Vision debug output (save_debug: true)
 vision_stack/debug/
+live_view.png
+.live_view.tmp.png
 
 # Local backup copies
 * copy.*

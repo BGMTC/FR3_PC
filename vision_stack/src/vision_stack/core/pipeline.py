@@ -181,6 +181,7 @@ def detect_bracket(
     force_all_icp_stages: bool = True,
     debug_dir: Optional[Path] = None,
     log: Callable[[str], None] = print,
+    on_stage: Optional[Callable[[str, np.ndarray], None]] = None,
 ) -> DetectionResult:
     """Run the full headless detection pipeline on one RGB-D capture.
 
@@ -209,7 +210,18 @@ def detect_bracket(
         nothing.
     log:
         Injectable line logger (route to the ROS logger from a node).
+    on_stage:
+        Optional ``(stage_name, image_bgr)`` callback fired as each intermediate
+        image is produced (for live visualisation).
     """
+    def _emit(name: str, image: np.ndarray) -> None:
+        if on_stage is None:
+            return
+        try:
+            on_stage(name, image)
+        except Exception as exc:
+            log(f"[live] on_stage('{name}') failed: {exc}")
+
     templates_root = Path(templates_root)
     if brackets is None:
         brackets = discover_brackets(templates_root)
@@ -227,6 +239,7 @@ def detect_bracket(
         color_bgr, depth_m, intrinsics, max_w, max_h
     )
     o3d_intr = det.make_o3d_intrinsic(max_w, max_h, fx, fy, cx, cy)
+    _emit("Captured frame", color_r)
 
     effective_debug_dir = debug_dir or os.environ.get(_DEBUG_DIR_ENV)
 
@@ -241,6 +254,8 @@ def detect_bracket(
     detection_confidence = float(best.get("inlier", 0.0))
     mask = det.segment_hsv(color_r, best["hsv_low"], best["hsv_high"])
     hsv_overlay = _build_hsv_overlay(color_r, mask)
+    _emit("HSV mask", mask)
+    _emit("HSV overlay", hsv_overlay)
     z_med = det.median_depth_in_mask_m(depth_r, mask)
     scale_2d = (best["Z_ref"] / z_med) if (z_med and z_med > 0) else None
     log(
@@ -288,7 +303,7 @@ def detect_bracket(
     overlap_coverage = float(best_attempt.get("overlap_coverage") or 0.0)
     scale = best_attempt.get("scale")
 
-    if effective_debug_dir:
+    if effective_debug_dir or on_stage is not None:
         model_mesh = det.load_model_mesh_centered(stl_path)
         final_overlay, _final_mask = det.render_final_green_overlay_image(
             model_mesh,
@@ -296,6 +311,8 @@ def detect_bracket(
             o3d_intr,
             T_final,
         )
+        _emit("Final CAD reprojection", final_overlay)
+    if effective_debug_dir:
         debug_color = np.asarray(best_attempt.get("color_bgr", color_r))
         _write_debug_composite(
             debug_color,

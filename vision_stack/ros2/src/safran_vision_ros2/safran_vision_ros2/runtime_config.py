@@ -79,5 +79,10 @@ STL_ROOTS = os.environ.get("VISION_STL_ROOTS", str(_ASSETS_ROOT / "Brackets"))
 # Folder debug overlays are written to when a request sets save_debug=true.
 DEBUG_DIR = os.environ.get("VISION_DEBUG_DIR", str(_ASSETS_ROOT.parent / "debug"))
 
+# Single PNG overwritten with the live camera / detection stages (workspace root).
+LIVE_VIEW_PATH = os.environ.get(
+    "VISION_LIVE_VIEW_PATH", str(_ASSETS_ROOT.parent.parent / "live_view.png")
+)
+
 # Where hand_eye_calibrator writes its result YAMLs.
 HAND_EYE_DIR = os.environ.get("VISION_HAND_EYE_DIR", str(_ASSETS_ROOT / "hand_eye"))
